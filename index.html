@@ -17,6 +17,8 @@
            container-type:size; overflow:hidden; border-radius:6px;
            background:#000; }
   #frame .hint { position:absolute; inset:3cqh 3cqw; border:.5cqh solid #fff; border-radius:1cqh; pointer-events:none; }
+  #frame[data-bg="white"] { background:#fff; }
+  #frame[data-bg="white"] .hint { border-color:#000; }
   body.clean #frame { background:transparent; border-radius:0; max-height:none; width:100vw; height:100vh; }
   body.clean .hint { display:none; }
 
@@ -114,6 +116,7 @@ let ready = false, pushT = null;
 function render() {
   const m = level !== null ? MSG[level] : null;
   $('frame').dataset.l = level ?? '';
+  $('frame').dataset.bg = cfg.bg === 'white' ? 'white' : 'black';
   $('banner').textContent = m ? m.banner : '';
   $('cTitle').textContent = m ? m.title : '';
   $('cDesc').textContent  = m ? m.desc  : '';
@@ -130,9 +133,21 @@ function render() {
 const setLevel = k => { level = (level === k) ? null : k; render(); };
 
 /* ===== Jam & hitung mundur ===== */
+async function startCapture() {
+  try {
+    stream = await navigator.mediaDevices.getDisplayMedia({ video:{ frameRate:30 }, audio:false });
+    $('vid').srcObject = stream; $('frame').classList.add('live');
+    stream.getVideoTracks()[0].onended = stopCapture;
+  } catch (e) { alert('Tangkap layar gagal atau dibatalkan. Gunakan Chrome/Edge dan izinkan berbagi layar.'); }
+}
+function stopCapture() {
+  if (stream) stream.getTracks().forEach(t => t.stop());
+  stream = null; $('vid').srcObject = null; $('frame').classList.remove('live');
+}
+
 const pad = n => String(n).padStart(2, '0');
 const CFG = 'stageAlertCfg';
-let cfg = { min:60, clock:true, timer:true, auto:true };
+let cfg = { min:60, clock:true, timer:true, auto:true, bg:'black' };
 try { Object.assign(cfg, JSON.parse(localStorage.getItem(CFG) || '{}')); } catch (e) {}
 const saveCfg = () => { try { localStorage.setItem(CFG, JSON.stringify(cfg)); } catch (e) {} };
 
@@ -224,6 +239,9 @@ const ACTIONS = [
   { id:'clr', label:'Kosongkan',     key:'Backspace', run:() => { level = null; render(); } },
   { id:'v1',  group:'Tampilan', label:'Banner atas',  v:1, key:'KeyQ', run:() => { view = 1; render(); } },
   { id:'v2',  label:'Kotak tengah', v:2, key:'KeyW', run:() => { view = 2; render(); } },
+  { id:'bgc', label:'Area warna putih', tog:true, isOn:() => cfg.bg === 'white', key:'KeyB', run:() => { cfg.bg = cfg.bg === 'white' ? 'black' : 'white'; saveCfg(); render(); } },
+  { id:'cap', group:'Sumber PPT & panel', label:'Tangkap jendela', key:'KeyC', run:startCapture },
+  { id:'stp', label:'Berhenti tangkap', key:'KeyX', run:stopCapture },
   { id:'tgo', group:'Jam & hitung mundur', before:minuteRow, label:'Mulai hitung mundur', key:'KeyS', run:startPause },
   { id:'trs', label:'Reset hitung mundur', key:'KeyR', run:resetTimer },
   { id:'tck', label:'Tampilkan jam', cls:'', tog:true, isOn:() => cfg.clock, key:'KeyJ', run:() => { cfg.clock = !cfg.clock; saveCfg(); updateHud(); } },

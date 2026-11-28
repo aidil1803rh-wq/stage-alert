@@ -65,7 +65,6 @@
   /* ===== Panel ===== */
   #panel { width:290px; flex:none; display:flex; flex-direction:column; gap:6px; }
   body.clean #panel { display:none; }
-  #panel { max-height:calc(100vh - 28px); overflow-y:auto; }
   #panel h3 { font-size:13px; font-weight:600; color:#999; margin-top:10px; }
   #panel h3:first-child { margin-top:0; }
   .row { display:flex; gap:6px; }
@@ -78,12 +77,27 @@
   .c15 .act { border-left:6px solid #ffd23f; } .c10 .act { border-left:6px solid #ff9f1c; }
   .c5 .act, .c0 .act { border-left:6px solid #ff4d4d; } .c0 .act { background:#4a1a1a; }
   #reset { padding:8px; border:0; border-radius:8px; background:transparent; color:#888; cursor:pointer; text-align:left; font-size:13px; }
-  body:not(.clean) #wrap { display:none; }
-  body:not(.clean) { justify-content:center; }
-  body:not(.clean) #panel { width:100%; max-width:520px; }
-  body:not(.clean) .row .act { font-size:17px; padding:14px 12px; }
-  body:not(.clean) .row .key { width:90px; font-size:14px; }
   #mini { background:#1b1b1b; border-radius:10px; padding:10px 12px; font-size:15px; color:#ddd; font-variant-numeric:tabular-nums; line-height:1.5; }
+  /* ===== Halaman pengendali: panel memenuhi bingkai 16:9 ===== */
+  body:not(.clean) #wrap { display:none; }
+  body:not(.clean) { padding:0; align-items:center; justify-content:center; background:#000; overflow:hidden; }
+  body:not(.clean) #panel { --w:min(100vw, 177.78vh); width:var(--w); aspect-ratio:16/9; flex:none; container-type:size; overflow:hidden;
+      display:grid; grid-template-columns:1fr 1fr; grid-template-rows:auto auto 1fr auto; gap:1.6vh calc(var(--w)*.02);
+      padding:calc(var(--w)*.02); background:#0d0d0d; }
+  #mini { grid-column:1 / -1; grid-row:1; }
+  .g0 { grid-column:1; grid-row:2; } .g1 { grid-column:1; grid-row:3; } .g2 { grid-column:2; grid-row:2 / span 2; }
+  #foot { grid-column:1 / -1; grid-row:4; display:flex; gap:2cqw; align-items:center; }
+  .grp { display:flex; flex-direction:column; gap:1cqh; min-width:0; }
+  .grp h3 { margin:0 0 .3cqh !important; font-size:2.6cqh !important; }
+  body:not(.clean) .row { gap:.8cqw; }
+  body:not(.clean) .row .act { font-size:3.9cqh; padding:1.9cqh 1.8cqw; border-radius:1.4cqh; }
+  body:not(.clean) .row .key { width:9cqw; font-size:2.8cqh; border-radius:1.4cqh; }
+  body:not(.clean) #mini { font-size:3.6cqh; font-weight:700; padding:1.2cqh 1.5cqw; border-radius:1.2cqh; }
+  body:not(.clean) .inrow { font-size:2.8cqh; gap:.8cqw; }
+  body:not(.clean) .inrow input[type=number] { width:8cqw; font-size:3.4cqh; padding:1cqh; }
+  body:not(.clean) .inrow .pre { font-size:2.8cqh; padding:1cqh 1.3cqw; }
+  #foot small { font-size:1.9cqh; line-height:1.3; }
+  #foot #reset { font-size:2cqh; padding:.6cqh 1cqw; white-space:nowrap; }
   small { color:#777; font-size:12px; line-height:1.45; }
 </style>
 </head>
@@ -271,22 +285,24 @@ function keyName(code) {
 
 /* ===== Bangun panel ===== */
 const panel = $('panel');
+let cur = panel, gi = 0;
 const mini = document.createElement('div'); mini.id = 'mini'; panel.appendChild(mini);
 ACTIONS.forEach(a => {
-  if (a.group) { const h = document.createElement('h3'); h.textContent = a.group; panel.appendChild(h); if (a.before) panel.appendChild(a.before()); }
+  if (a.group) { cur = document.createElement('div'); cur.className = 'grp g' + (gi++); panel.appendChild(cur); const h = document.createElement('h3'); h.textContent = a.group; cur.appendChild(h); if (a.before) cur.appendChild(a.before()); }
   const row = document.createElement('div'); row.className = 'row ' + (a.cls || '');
   const b = document.createElement('button'); b.className = 'act' + (a.tog ? ' tog' : ''); b.textContent = a.label; b.onclick = a.run;
   const k = document.createElement('button'); k.className = 'key'; k.title = 'Klik, lalu tekan tombol baru';
   k.onclick = () => { listening = (listening === a ? null : a); refreshKeys(); };
-  row.append(b, k); panel.appendChild(row); a.el = b; a.keyEl = k;
+  row.append(b, k); cur.appendChild(row); a.el = b; a.keyEl = k;
 });
 const rb = document.createElement('button'); rb.id = 'reset'; rb.textContent = 'Kembalikan pintasan bawaan';
 rb.onclick = () => { defaults.forEach(([id,k]) => ACTIONS.find(a => a.id === id).key = k); save(); refreshKeys(); };
-panel.appendChild(rb);
+const foot = document.createElement('div'); foot.id = 'foot'; panel.appendChild(foot);
+foot.appendChild(rb);
 const sm = document.createElement('small');
-sm.innerHTML = 'Untuk mengganti pintasan: klik kotak di kanan tombol, lalu tekan tombol keyboard yang diinginkan (Esc = batal).<br><br>Halaman ini hanya pengendali. Tampilan untuk vMix (Web Browser input) memakai alamat yang sama + <b>?clean=1</b> dan mengikuti perintah dari sini.';
-panel.appendChild(sm);
-const sy = document.createElement('small'); sy.id = 'sync'; sy.textContent = 'Sinkron ke vMix: menyambung…'; panel.appendChild(sy);
+sm.innerHTML = 'Ganti pintasan: klik kotak di kanan tombol, lalu tekan tombol baru (Esc = batal). Tampilan vMix: alamat yang sama + <b>?clean=1</b>.';
+foot.appendChild(sm);
+const sy = document.createElement('small'); sy.id = 'sync'; sy.textContent = 'Sinkron ke vMix: menyambung…'; foot.appendChild(sy);
 
 function refreshKeys() {
   ACTIONS.forEach(a => {

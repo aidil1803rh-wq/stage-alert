@@ -8,21 +8,18 @@
   :root { color-scheme: dark; }
   * { box-sizing:border-box; margin:0; }
   html,body { height:100%; }
-  body { background:#161616; color:#eee; font-family:"Segoe UI",Arial,sans-serif;
+  body { background:#000; color:#eee; font-family:"Segoe UI",Arial,sans-serif;
          display:flex; gap:14px; padding:14px; align-items:flex-start; }
   body.clean { padding:0; background:transparent; }
 
   #wrap { flex:1; min-width:0; }
   #frame { position:relative; width:100%; max-height:calc(100vh - 28px); aspect-ratio:16/9; margin:0 auto;
            container-type:size; overflow:hidden; border-radius:6px;
-           background:repeating-conic-gradient(#2a2a2a 0 25%, #222 0 50%) 0 0/24px 24px; }
-  #frame .hint { position:absolute; inset:0; display:grid; place-items:center; color:#555; font-size:4cqh; pointer-events:none; }
+           background:#000; }
+  #frame .hint { position:absolute; inset:3cqh 3cqw; border:.5cqh solid #fff; border-radius:1cqh; pointer-events:none; }
   body.clean #frame { background:transparent; border-radius:0; max-height:none; width:100vw; height:100vh; }
   body.clean .hint { display:none; }
 
-  #vid { position:absolute; inset:0; width:100%; height:100%; object-fit:contain; background:#000; display:none; }
-  #frame.live #vid { display:block; }
-  #frame.live .hint { display:none; }
 
   #banner { position:absolute; left:0; right:0; top:0; height:13cqh; display:flex; align-items:center; justify-content:center;
             font-size:6.5cqh; font-weight:700; color:#fff; transform:translateY(-100%); transition:transform .35s ease; }
@@ -85,8 +82,7 @@
 <body>
 <div id="wrap">
   <div id="frame" data-l="">
-    <div class="hint">Area PPT / gambar (kosong)</div>
-    <video id="vid" autoplay muted playsinline></video>
+    <div class="hint"></div>
     <div id="banner"></div>
     <div class="hud" id="clock"><small>Waktu sekarang</small><b id="clockT">--:--:--</b></div>
     <div class="hud" id="timer"><small>Waktu tersisa</small><b id="timerT">--:--</b></div>
@@ -108,7 +104,7 @@ const $ = id => document.getElementById(id);
 const q = new URLSearchParams(location.search);
 if (q.get('clean')) document.body.classList.add('clean');
 let view = q.get('view') === '2' ? 2 : 1;
-let level = null, stream = null, listening = null;
+let level = null, listening = null;
 const isDisplay = !!q.get('clean');                       // ?clean=1 = tampilan untuk vMix (menerima perintah)
 const ROOM = (q.get('room') || 'stagealert-aidil1803rh').replace(/[^A-Za-z0-9_-]/g, '');
 const NTFY = 'https://ntfy.sh/' + ROOM;
@@ -132,19 +128,6 @@ function render() {
   if (!isDisplay && ready) schedulePush();
 }
 const setLevel = k => { level = (level === k) ? null : k; render(); };
-
-async function startCapture() {
-  try {
-    stream = await navigator.mediaDevices.getDisplayMedia({ video:{ frameRate:30 }, audio:false });
-    $('vid').srcObject = stream; $('frame').classList.add('live');
-    stream.getVideoTracks()[0].onended = stopCapture;
-  } catch (e) { alert('Tangkap layar gagal atau dibatalkan. Gunakan Chrome/Edge dan izinkan berbagi layar.'); }
-}
-function stopCapture() {
-  if (stream) stream.getTracks().forEach(t => t.stop());
-  stream = null; $('vid').srcObject = null; $('frame').classList.remove('live');
-}
-
 
 /* ===== Jam & hitung mundur ===== */
 const pad = n => String(n).padStart(2, '0');
@@ -241,8 +224,6 @@ const ACTIONS = [
   { id:'clr', label:'Kosongkan',     key:'Backspace', run:() => { level = null; render(); } },
   { id:'v1',  group:'Tampilan', label:'Banner atas',  v:1, key:'KeyQ', run:() => { view = 1; render(); } },
   { id:'v2',  label:'Kotak tengah', v:2, key:'KeyW', run:() => { view = 2; render(); } },
-  { id:'cap', group:'Sumber PPT & panel', label:'Tangkap jendela', key:'KeyC', run:startCapture },
-  { id:'stp', label:'Berhenti tangkap', key:'KeyX', run:stopCapture },
   { id:'tgo', group:'Jam & hitung mundur', before:minuteRow, label:'Mulai hitung mundur', key:'KeyS', run:startPause },
   { id:'trs', label:'Reset hitung mundur', key:'KeyR', run:resetTimer },
   { id:'tck', label:'Tampilkan jam', cls:'', tog:true, isOn:() => cfg.clock, key:'KeyJ', run:() => { cfg.clock = !cfg.clock; saveCfg(); updateHud(); } },

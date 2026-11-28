@@ -109,6 +109,10 @@ const q = new URLSearchParams(location.search);
 if (q.get('clean')) document.body.classList.add('clean');
 let view = q.get('view') === '2' ? 2 : 1;
 let level = null, stream = null, listening = null;
+const isDisplay = !!q.get('clean');                       // ?clean=1 = tampilan untuk vMix (menerima perintah)
+const ROOM = (q.get('room') || 'stagealert-aidil1803rh').replace(/[^A-Za-z0-9_-]/g, '');
+const NTFY = 'https://ntfy.sh/' + ROOM;
+let ready = false, pushT = null;
 
 /* ===== Tampilan ===== */
 function render() {
@@ -125,6 +129,7 @@ function render() {
     const on = (a.lvl !== undefined && a.lvl === level) || (a.v && a.v === view) || (a.isOn && a.isOn());
     a.el.classList.toggle('on', !!on);
   });
+  if (!isDisplay && ready) schedulePush();
 }
 const setLevel = k => { level = (level === k) ? null : k; render(); };
 
@@ -167,7 +172,7 @@ function tick() {
   if (sec <= 0) band = '0'; else if (sec <= 300) band = '5'; else if (sec <= 600) band = '10'; else if (sec <= 900) band = '15';
   $('timer').dataset.t = band;
   $('timer').classList.toggle('blink', band === '0' && running);
-  if (running && cfg.auto) {                       // peringatan otomatis
+  if (!isDisplay && running && cfg.auto) {                       // peringatan otomatis
     let t = null;
     [900, 600, 300, 0].forEach(x => { if (sec <= x) t = x; });
     if (t !== null && t !== lastT) { lastT = t; level = String(t / 60); render(); }
@@ -201,6 +206,32 @@ function minuteRow() {
   [5, 10, 15, 30, 60].forEach(n => { const b = document.createElement('button'); b.className = 'pre'; b.textContent = n; b.onclick = () => setMinutes(n); d.appendChild(b); });
   return d;
 }
+/* ===== Sinkron pengendali -> tampilan vMix (lewat ntfy.sh) ===== */
+function setSync(ok) { const e = $('sync'); if (e) e.textContent = ok ? 'Sinkron ke vMix: terkirim' : 'Sinkron ke vMix: GAGAL (cek internet)'; }
+function schedulePush() { clearTimeout(pushT); pushT = setTimeout(pushState, 80); }
+function pushState() {
+  const st = { level, view, clock:cfg.clock, timer:cfg.timer, tTotal, tRem, tEnd, running };
+  fetch(NTFY, { method:'POST', body:JSON.stringify(st) }).then(r => setSync(r.ok)).catch(() => setSync(false));
+}
+function applyRemote(st) {
+  level = st.level ?? null; view = st.view === 2 ? 2 : 1;
+  cfg.clock = !!st.clock; cfg.timer = !!st.timer;
+  tTotal = st.tTotal; tRem = st.tRem; tEnd = st.tEnd; running = !!st.running;
+  updateHud();
+}
+function connect() {
+  let last = null;
+  const es = new EventSource(NTFY + '/sse?since=12h');
+  es.onmessage = e => {
+    let st; try { const d = JSON.parse(e.data); if (d.event !== 'message') return; st = JSON.parse(d.message); } catch (_) { return; }
+    if (isDisplay) applyRemote(st); else if (!ready) last = st;
+  };
+  if (!isDisplay) setTimeout(() => {               // pengendali: pulihkan status terakhir sekali saat dibuka
+    es.close(); if (last) applyRemote(last);
+    ready = true; if (!last) pushState();
+  }, 1500);
+}
+
 /* ===== Daftar aksi + pintasan bawaan ===== */
 const ACTIONS = [
   { id:'l15', group:'Tampilkan peringatan', label:'15 menit lagi', cls:'c15', lvl:'15', key:'Digit1', run:() => setLevel('15') },
@@ -250,8 +281,9 @@ const rb = document.createElement('button'); rb.id = 'reset'; rb.textContent = '
 rb.onclick = () => { defaults.forEach(([id,k]) => ACTIONS.find(a => a.id === id).key = k); save(); refreshKeys(); };
 panel.appendChild(rb);
 const sm = document.createElement('small');
-sm.innerHTML = 'Untuk mengganti pintasan: klik kotak di kanan tombol, lalu tekan tombol keyboard yang diinginkan (Esc = batal). Bisa tombol angka, huruf, F1–F12, atau tombol angka numpad.<br><br>Pintasan hanya bekerja saat jendela halaman ini aktif. Untuk vMix tambahkan <b>?clean=1</b> di alamat.';
+sm.innerHTML = 'Untuk mengganti pintasan: klik kotak di kanan tombol, lalu tekan tombol keyboard yang diinginkan (Esc = batal). Bisa tombol angka, huruf, F1–F12, atau tombol angka numpad.<br><br>Pintasan hanya bekerja saat jendela halaman ini aktif. Untuk vMix (Web Browser input) pakai alamat yang sama + <b>?clean=1</b>: itu hanya tampilan, dan mengikuti perintah dari halaman ini. Jadi pakai pintasan di halaman pengendali ini, bukan di vMix.';
 panel.appendChild(sm);
+const sy = document.createElement('small'); sy.id = 'sync'; sy.textContent = 'Sinkron ke vMix: menyambung…'; panel.appendChild(sy);
 
 function refreshKeys() {
   ACTIONS.forEach(a => {
@@ -277,7 +309,7 @@ addEventListener('keydown', e => {
   if (a) { e.preventDefault(); a.run(); }
 });
 
-refreshKeys(); updateHud();
+refreshKeys(); updateHud(); connect();
 </script>
 </body>
 </html>

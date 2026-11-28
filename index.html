@@ -78,6 +78,12 @@
   .c15 .act { border-left:6px solid #ffd23f; } .c10 .act { border-left:6px solid #ff9f1c; }
   .c5 .act, .c0 .act { border-left:6px solid #ff4d4d; } .c0 .act { background:#4a1a1a; }
   #reset { padding:8px; border:0; border-radius:8px; background:transparent; color:#888; cursor:pointer; text-align:left; font-size:13px; }
+  body:not(.clean) #wrap { display:none; }
+  body:not(.clean) { justify-content:center; }
+  body:not(.clean) #panel { width:100%; max-width:520px; }
+  body:not(.clean) .row .act { font-size:17px; padding:14px 12px; }
+  body:not(.clean) .row .key { width:90px; font-size:14px; }
+  #mini { background:#1b1b1b; border-radius:10px; padding:10px 12px; font-size:15px; color:#ddd; font-variant-numeric:tabular-nums; line-height:1.5; }
   small { color:#777; font-size:12px; line-height:1.45; }
 </style>
 </head>
@@ -166,6 +172,7 @@ function tick() {
   $('clockT').textContent = pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds());
   const rem = remaining(), sec = Math.ceil(rem / 1000);
   $('timerT').textContent = fmt(rem);
+  mini.textContent = 'Jam ' + $('clockT').textContent + '  ·  Sisa ' + fmt(rem) + '  ·  ' + (level !== null ? MSG[level].banner : 'tanpa peringatan');
   let band = '';
   if (sec <= 0) band = '0'; else if (sec <= 300) band = '5'; else if (sec <= 600) band = '10'; else if (sec <= 900) band = '15';
   $('timer').dataset.t = band;
@@ -239,15 +246,11 @@ const ACTIONS = [
   { id:'clr', label:'Kosongkan',     key:'Backspace', run:() => { level = null; render(); } },
   { id:'v1',  group:'Tampilan', label:'Banner atas',  v:1, key:'KeyQ', run:() => { view = 1; render(); } },
   { id:'v2',  label:'Kotak tengah', v:2, key:'KeyW', run:() => { view = 2; render(); } },
-  { id:'bgc', label:'Area warna putih', tog:true, isOn:() => cfg.bg === 'white', key:'KeyB', run:() => { cfg.bg = cfg.bg === 'white' ? 'black' : 'white'; saveCfg(); render(); } },
-  { id:'cap', group:'Sumber PPT & panel', label:'Tangkap jendela', key:'KeyC', run:startCapture },
-  { id:'stp', label:'Berhenti tangkap', key:'KeyX', run:stopCapture },
   { id:'tgo', group:'Jam & hitung mundur', before:minuteRow, label:'Mulai hitung mundur', key:'KeyS', run:startPause },
   { id:'trs', label:'Reset hitung mundur', key:'KeyR', run:resetTimer },
   { id:'tck', label:'Tampilkan jam', cls:'', tog:true, isOn:() => cfg.clock, key:'KeyJ', run:() => { cfg.clock = !cfg.clock; saveCfg(); updateHud(); } },
   { id:'ttm', label:'Tampilkan hitung mundur', tog:true, isOn:() => cfg.timer, key:'KeyT', run:() => { cfg.timer = !cfg.timer; saveCfg(); updateHud(); } },
   { id:'tau', label:'Peringatan otomatis', tog:true, isOn:() => cfg.auto, key:'KeyA', run:() => { cfg.auto = !cfg.auto; lastT = null; saveCfg(); updateHud(); } },
-  { id:'hid', group:'Panel', label:'Sembunyikan panel', key:'KeyH', run:() => document.body.classList.toggle('clean') }
 ];
 
 /* ===== Simpan pintasan (aman bila penyimpanan diblokir) ===== */
@@ -268,6 +271,7 @@ function keyName(code) {
 
 /* ===== Bangun panel ===== */
 const panel = $('panel');
+const mini = document.createElement('div'); mini.id = 'mini'; panel.appendChild(mini);
 ACTIONS.forEach(a => {
   if (a.group) { const h = document.createElement('h3'); h.textContent = a.group; panel.appendChild(h); if (a.before) panel.appendChild(a.before()); }
   const row = document.createElement('div'); row.className = 'row ' + (a.cls || '');
@@ -280,7 +284,7 @@ const rb = document.createElement('button'); rb.id = 'reset'; rb.textContent = '
 rb.onclick = () => { defaults.forEach(([id,k]) => ACTIONS.find(a => a.id === id).key = k); save(); refreshKeys(); };
 panel.appendChild(rb);
 const sm = document.createElement('small');
-sm.innerHTML = 'Untuk mengganti pintasan: klik kotak di kanan tombol, lalu tekan tombol keyboard yang diinginkan (Esc = batal). Bisa tombol angka, huruf, F1–F12, atau tombol angka numpad.<br><br>Pintasan hanya bekerja saat jendela halaman ini aktif. Untuk vMix (Web Browser input) pakai alamat yang sama + <b>?clean=1</b>: itu hanya tampilan, dan mengikuti perintah dari halaman ini. Jadi pakai pintasan di halaman pengendali ini, bukan di vMix.';
+sm.innerHTML = 'Untuk mengganti pintasan: klik kotak di kanan tombol, lalu tekan tombol keyboard yang diinginkan (Esc = batal).<br><br>Halaman ini hanya pengendali. Tampilan untuk vMix (Web Browser input) memakai alamat yang sama + <b>?clean=1</b> dan mengikuti perintah dari sini.';
 panel.appendChild(sm);
 const sy = document.createElement('small'); sy.id = 'sync'; sy.textContent = 'Sinkron ke vMix: menyambung…'; panel.appendChild(sy);
 

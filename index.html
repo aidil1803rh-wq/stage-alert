@@ -128,13 +128,15 @@ const q = new URLSearchParams(location.search);
 if (q.get('clean')) document.body.classList.add('clean');
 let view = q.get('view') === '2' ? 2 : 1;
 let level = null, listening = null;
+const LAMA_MENIT = 5000;                                   // lama tulisan tiap menit (milidetik)
+let popMin = null, popTimer = null, lastPopSec = null;
 const isDisplay = !!q.get('clean');                       // ?clean=1 = tampilan untuk vMix (menerima perintah)
 const ROOM = (q.get('room') || 'stagealert-aidil1803rh').replace(/[^A-Za-z0-9_-]/g, '');
 const NTFY = 'https://ntfy.sh/' + ROOM;
 let ready = false, pushT = null, booted = false;
 
 /* ===== Tampilan ===== */
-function render() {
+function render(kirim = true) {
   const m = level !== null ? MSG[level] : null;
   $('frame').dataset.l = level ?? '';
   $('frame').dataset.bg = cfg.bg === 'white' ? 'white' : 'black';
@@ -145,11 +147,21 @@ function render() {
   $('center').classList.toggle('show', !!m && view === 2);
   $('banner').classList.toggle('blink', level === "0");
   $('cTitle').classList.toggle('blink', level === "0");
+  $('cTitle').style.color = '';
+  delete $('cTitle').dataset.l;
+  if (popMin !== null) {                                   // tulisan sementara tiap menit bulat
+    $('cTitle').textContent = popMin + ' MENIT LAGI';
+    $('cDesc').textContent = '';
+    $('cTitle').classList.remove('blink');
+    if (popMin <= 15) $('cTitle').dataset.l = popMin <= 5 ? '5' : popMin <= 10 ? '10' : '15';
+    else $('cTitle').style.color = '#fff';
+    $('center').classList.add('show');
+  }
   ACTIONS.forEach(a => {
     const on = (a.lvl !== undefined && a.lvl === level) || (a.v && a.v === view) || (a.isOn && a.isOn());
     a.el.classList.toggle('on', !!on);
   });
-  if (!isDisplay) { if (ready) schedulePush(); else if (booted) dirty = true; }
+  if (!isDisplay && kirim) { if (ready) schedulePush(); else if (booted) dirty = true; }
 }
 const setLevel = k => { level = (level === k) ? null : k; render(); };
 
@@ -168,7 +180,7 @@ function stopCapture() {
 
 const pad = n => String(n).padStart(2, '0');
 const CFG = 'stageAlertCfg';
-let cfg = { min:60, clock:true, timer:true, auto:true, bg:'black' };
+let cfg = { min:60, clock:true, timer:true, auto:true, menit:true, bg:'black' };
 try { Object.assign(cfg, JSON.parse(localStorage.getItem(CFG) || '{}')); } catch (e) {}
 const saveCfg = () => { try { localStorage.setItem(CFG, JSON.stringify(cfg)); } catch (e) {} };
 
@@ -191,6 +203,10 @@ function tick() {
   let band = '';
   if (sec <= 0) band = '0'; else if (sec <= 300) band = '5'; else if (sec <= 600) band = '10'; else if (sec <= 900) band = '15';
   $('timer').dataset.t = band;
+  if (cfg.menit && running && sec > 0 && sec % 60 === 0 && sec * 1000 < tTotal && sec !== lastPopSec) {
+    lastPopSec = sec; popMin = sec / 60; clearTimeout(popTimer); render(false);
+    popTimer = setTimeout(() => { popMin = null; render(false); }, LAMA_MENIT);
+  }
   $('timer').classList.toggle('blink', band === '0' && running);
   if (!isDisplay && running && cfg.auto) {                       // peringatan otomatis
     let t = null;
@@ -209,7 +225,7 @@ function startPause() {
   else { tEnd = Date.now() + tRem; running = true; }
   updateHud();
 }
-function resetTimer() { running = false; tRem = tTotal; lastT = null; updateHud(); }
+function resetTimer() { popMin = null; lastPopSec = null; clearTimeout(popTimer); running = false; tRem = tTotal; lastT = null; updateHud(); }
 function setMinutes(v) {
   v = Math.max(1, Math.min(600, Math.round(+v) || 1));
   cfg.min = v; tTotal = v * 60000; saveCfg();
@@ -234,7 +250,7 @@ let mq = null, lastTs = -1, dirty = false, restore = null;
 function showSync() { const e = $('sync'); if (e) e.textContent = 'Sinkron ke vMix — jalur 1: ' + stat.mqtt + ' · jalur 2: ' + stat.ntfy; }
 function schedulePush() { clearTimeout(pushT); pushT = setTimeout(pushState, 80); }
 function pushState() {
-  const st = { id:Math.random().toString(36).slice(2), ts:Date.now(), level, view, clock:cfg.clock, timer:cfg.timer, tTotal, tRem, tEnd, running };
+  const st = { id:Math.random().toString(36).slice(2), ts:Date.now(), level, view, clock:cfg.clock, timer:cfg.timer, menit:cfg.menit, tTotal, tRem, tEnd, running };
   seen.add(st.id); lastTs = st.ts;
   const body = JSON.stringify(st);
   if (mq && mq.connected) mq.publish(TOPIC, body, { qos:1, retain:true }, err => { stat.mqtt = err ? 'GAGAL' : 'terkirim'; showSync(); });
@@ -245,7 +261,8 @@ function pushState() {
 }
 function applyRemote(st) {
   level = st.level ?? null; view = st.view === 2 ? 2 : 1;
-  cfg.clock = !!st.clock; cfg.timer = !!st.timer;
+  cfg.clock = !!st.clock; cfg.timer = !!st.timer; cfg.menit = st.menit !== false;
+  if (!st.running) { popMin = null; lastPopSec = null; clearTimeout(popTimer); }
   tTotal = st.tTotal; tRem = st.tRem; tEnd = st.tEnd; running = !!st.running;
   updateHud();
 }
@@ -288,6 +305,7 @@ const ACTIONS = [
   { id:'trs', label:'Reset hitung mundur', key:'KeyR', run:resetTimer },
   { id:'tck', label:'Tampilkan jam', cls:'', tog:true, isOn:() => cfg.clock, key:'KeyJ', run:() => { cfg.clock = !cfg.clock; saveCfg(); updateHud(); } },
   { id:'ttm', label:'Tampilkan hitung mundur', tog:true, isOn:() => cfg.timer, key:'KeyT', run:() => { cfg.timer = !cfg.timer; saveCfg(); updateHud(); } },
+  { id:'tmn', label:'Info tiap menit (tengah)', tog:true, isOn:() => cfg.menit, key:'KeyM', run:() => { cfg.menit = !cfg.menit; popMin = null; clearTimeout(popTimer); saveCfg(); updateHud(); } },
   { id:'tau', label:'Peringatan otomatis', tog:true, isOn:() => cfg.auto, key:'KeyA', run:() => { cfg.auto = !cfg.auto; lastT = null; saveCfg(); updateHud(); } },
 ];
 

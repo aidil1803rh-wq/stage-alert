@@ -113,6 +113,7 @@
 </div>
 <div id="panel"></div>
 
+<script src="https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js"></script>
 <script>
 /* Ubah teks peringatan di sini */
 const MSG = {
@@ -130,7 +131,7 @@ let level = null, listening = null;
 const isDisplay = !!q.get('clean');                       // ?clean=1 = tampilan untuk vMix (menerima perintah)
 const ROOM = (q.get('room') || 'stagealert-aidil1803rh').replace(/[^A-Za-z0-9_-]/g, '');
 const NTFY = 'https://ntfy.sh/' + ROOM;
-let ready = false, pushT = null;
+let ready = false, pushT = null, booted = false;
 
 /* ===== Tampilan ===== */
 function render() {
@@ -148,7 +149,7 @@ function render() {
     const on = (a.lvl !== undefined && a.lvl === level) || (a.v && a.v === view) || (a.isOn && a.isOn());
     a.el.classList.toggle('on', !!on);
   });
-  if (!isDisplay && ready) schedulePush();
+  if (!isDisplay) { if (ready) schedulePush(); else if (booted) dirty = true; }
 }
 const setLevel = k => { level = (level === k) ? null : k; render(); };
 
@@ -225,12 +226,22 @@ function minuteRow() {
   [5, 10, 15, 30, 60].forEach(n => { const b = document.createElement('button'); b.className = 'pre'; b.textContent = n; b.onclick = () => setMinutes(n); d.appendChild(b); });
   return d;
 }
-/* ===== Sinkron pengendali -> tampilan vMix (lewat ntfy.sh) ===== */
-function setSync(ok) { const e = $('sync'); if (e) e.textContent = ok ? 'Sinkron ke vMix: terkirim' : 'Sinkron ke vMix: GAGAL (cek internet)'; }
+/* ===== Sinkron pengendali -> tampilan vMix (dua jalur: MQTT + cadangan ntfy.sh) ===== */
+const BROKER = 'wss://broker.emqx.io:8084/mqtt';
+const TOPIC = 'stagealert/' + ROOM;
+const seen = new Set(), opened = Date.now(), stat = { mqtt:'menyambung', ntfy:'siap' };
+let mq = null, lastTs = -1, dirty = false, restore = null;
+function showSync() { const e = $('sync'); if (e) e.textContent = 'Sinkron ke vMix — jalur 1: ' + stat.mqtt + ' · jalur 2: ' + stat.ntfy; }
 function schedulePush() { clearTimeout(pushT); pushT = setTimeout(pushState, 80); }
 function pushState() {
-  const st = { level, view, clock:cfg.clock, timer:cfg.timer, tTotal, tRem, tEnd, running };
-  fetch(NTFY, { method:'POST', body:JSON.stringify(st) }).then(r => setSync(r.ok)).catch(() => setSync(false));
+  const st = { id:Math.random().toString(36).slice(2), ts:Date.now(), level, view, clock:cfg.clock, timer:cfg.timer, tTotal, tRem, tEnd, running };
+  seen.add(st.id); lastTs = st.ts;
+  const body = JSON.stringify(st);
+  if (mq && mq.connected) mq.publish(TOPIC, body, { qos:1, retain:true }, err => { stat.mqtt = err ? 'GAGAL' : 'terkirim'; showSync(); });
+  else { stat.mqtt = 'belum tersambung'; showSync(); }
+  fetch(NTFY, { method:'POST', body })
+    .then(r => { stat.ntfy = r.ok ? 'terkirim' : r.status === 429 ? 'batas kirim habis' : 'GAGAL (' + r.status + ')'; showSync(); })
+    .catch(() => { stat.ntfy = 'GAGAL'; showSync(); });
 }
 function applyRemote(st) {
   level = st.level ?? null; view = st.view === 2 ? 2 : 1;
@@ -238,17 +249,30 @@ function applyRemote(st) {
   tTotal = st.tTotal; tRem = st.tRem; tEnd = st.tEnd; running = !!st.running;
   updateHud();
 }
+function receive(text) {
+  let st; try { st = JSON.parse(text); } catch (_) { return; }
+  const ts = st.ts || 0, key = st.id || text;
+  if (seen.has(key)) return;
+  seen.add(key);
+  if (Date.now() - opened < 4000 && ts < lastTs) return;   // abaikan riwayat lama saat baru dibuka
+  lastTs = Math.max(lastTs, ts);
+  if (isDisplay) applyRemote(st); else if (!ready) restore = st;
+}
 function connect() {
-  let last = null;
+  if (window.mqtt) {
+    mq = mqtt.connect(BROKER, { reconnectPeriod:3000 });
+    mq.on('connect', () => { stat.mqtt = 'tersambung'; showSync(); mq.subscribe(TOPIC); });
+    mq.on('close', () => { stat.mqtt = 'terputus, mencoba lagi'; showSync(); });
+    mq.on('message', (t, m) => receive(m.toString()));
+  } else { stat.mqtt = 'tidak termuat'; showSync(); }
   const es = new EventSource(NTFY + '/sse?since=12h');
-  es.onmessage = e => {
-    let st; try { const d = JSON.parse(e.data); if (d.event !== 'message') return; st = JSON.parse(d.message); } catch (_) { return; }
-    if (isDisplay) applyRemote(st); else if (!ready) last = st;
-  };
+  es.onmessage = e => { try { const d = JSON.parse(e.data); if (d.event === 'message') receive(d.message); } catch (_) {} };
   if (!isDisplay) setTimeout(() => {               // pengendali: pulihkan status terakhir sekali saat dibuka
-    es.close(); if (last) applyRemote(last);
-    ready = true; if (!last) pushState();
-  }, 1500);
+    es.close();
+    if (restore && !dirty) applyRemote(restore);
+    ready = true;
+    if (dirty) pushState();
+  }, 3000);
 }
 
 /* ===== Daftar aksi + pintasan bawaan ===== */
@@ -328,7 +352,7 @@ addEventListener('keydown', e => {
   if (a) { e.preventDefault(); a.run(); }
 });
 
-refreshKeys(); updateHud(); connect();
+refreshKeys(); updateHud(); booted = true; connect();
 </script>
 </body>
 </html>
